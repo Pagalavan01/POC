@@ -295,7 +295,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/topup")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new TopUpRequest(new BigDecimal("500")))))
+                        .content(objectMapper.writeValueAsString(
+                                new TopUpRequest("4111111111111234", new BigDecimal("500")))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.message").value("Top-up successful"))
@@ -312,7 +313,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/topup")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new TopUpRequest(new BigDecimal("-25")))))
+                        .content(objectMapper.writeValueAsString(
+                                new TopUpRequest("4111111111111234", new BigDecimal("-25")))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
@@ -344,13 +346,15 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/topup")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new TopUpRequest(new BigDecimal("100")))))
+                        .content(objectMapper.writeValueAsString(
+                                new TopUpRequest("4111111111111234", new BigDecimal("100")))))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("500"), "1234"))))
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111111234", new BigDecimal("500"), "1234"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.message").value("Withdrawal successful"))
@@ -378,7 +382,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + bobToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("1000"), "9876"))))
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111115678", new BigDecimal("1000"), "9876"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
                 .andExpect(jsonPath("$.message").value("Insufficient balance"));
@@ -387,7 +392,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + bobToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("100"), "0000"))))
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111115678", new BigDecimal("100"), "0000"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
                 .andExpect(jsonPath("$.message").value("Incorrect PIN"));
@@ -404,7 +410,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WithdrawRequest(BigDecimal.ZERO, "1234"))))
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111111234", BigDecimal.ZERO, "1234"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
@@ -412,7 +419,8 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("-50"), "1234"))))
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111111234", new BigDecimal("-50"), "1234"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
                 .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
@@ -423,7 +431,7 @@ class Phase3SecurityTests {
         // Unauthenticated -> 401
         mockMvc.perform(post("/customer/withdraw")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":100,\"pin\":\"1234\"}"))
+                        .content("{\"cardNumber\":\"4111111111111234\",\"amount\":100,\"pin\":\"1234\"}"))
                 .andExpect(status().isUnauthorized());
 
         // ADMIN -> 403 Forbidden
@@ -431,23 +439,78 @@ class Phase3SecurityTests {
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":100,\"pin\":\"1234\"}"))
+                        .content("{\"cardNumber\":\"4111111111111234\",\"amount\":100,\"pin\":\"1234\"}"))
                 .andExpect(status().isForbidden());
 
-        // Alice attempting to pass Bob's cardNumber/customerId in payload/query still only affects Alice's card
+        // Alice attempting to withdraw using Bob's cardNumber is rejected with 403 and leaves both balances unchanged
         String aliceToken = loginAndGetToken("alice", "password123");
-        mockMvc.perform(post("/customer/withdraw?customerId=2")
+        mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":100,\"pin\":\"1234\",\"cardNumber\":\"4111111111115678\",\"cardId\":2}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.balance").value(1400.00));
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("4111111111115678", new BigDecimal("100"), "9876"))))
+                .andExpect(status().isForbidden());
 
         assertThat(cardRepository.findByCardNumber("4111111111111234").orElseThrow().getBalance())
-                .isEqualByComparingTo("1400.00");
+                .isEqualByComparingTo("1500.00");
         assertThat(cardRepository.findByCardNumber("4111111111115678").orElseThrow().getBalance())
                 .isEqualByComparingTo("500.00");
+    }
+
+    @Test
+    void customerPortalCardRangeAndValidationChecksThroughSystem1() throws Exception {
+        String aliceToken = loginAndGetToken("alice", "password123");
+
+        // Unsupported card starting with 5 (Top-Up) -> DECLINED by System 1
+        mockMvc.perform(post("/customer/topup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new TopUpRequest("5111111111111234", new BigDecimal("100")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.message").value("Card range not supported"));
+
+        // Unsupported card starting with 6 (Withdraw) -> DECLINED by System 1
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("6111111111111234", new BigDecimal("100"), "1234"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.message").value("Card range not supported"));
+
+        // Invalid card length -> 400 Bad Request
+        mockMvc.perform(post("/customer/topup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new TopUpRequest("4111", new BigDecimal("100")))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("ERROR"))
+                .andExpect(jsonPath("$.message").value("Card number must be exactly 16 digits"));
+
+        // Empty card number -> 400 Bad Request
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new WithdrawRequest("", new BigDecimal("100"), "1234"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("ERROR"))
+                .andExpect(jsonPath("$.message").value("Missing required field: cardNumber"));
+
+        // Both declined unsupported-card transactions appear in Admin Transaction Overview
+        String adminToken = loginAndGetToken("admin", "admin123");
+        mockMvc.perform(get("/admin/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].status").value("DECLINED"))
+                .andExpect(jsonPath("$[0].reason").value("Card range not supported"))
+                .andExpect(jsonPath("$[1].status").value("DECLINED"))
+                .andExpect(jsonPath("$[1].reason").value("Card range not supported"));
     }
 
     @Test
@@ -463,7 +526,7 @@ class Phase3SecurityTests {
             futures.add(executor.submit(() -> {
                 readyLatch.countDown();
                 startLatch.await();
-                return customerService.withdraw("bob", new WithdrawRequest(new BigDecimal("200"), "9876"));
+                return customerService.withdraw("bob", new WithdrawRequest("4111111111115678", new BigDecimal("200"), "9876"));
             }));
         }
 

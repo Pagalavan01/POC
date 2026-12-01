@@ -24,6 +24,11 @@ function formatDateTime(isoString) {
   return Number.isNaN(date.getTime()) ? isoString : date.toLocaleString();
 }
 
+function maskCardForDisplay(cardNumber) {
+  if (!cardNumber || cardNumber.length < 4) return '****';
+  return `**** **** **** ${cardNumber.slice(-4)}`;
+}
+
 export default function CustomerDashboard() {
   const { user } = useAuth();
 
@@ -36,16 +41,18 @@ export default function CustomerDashboard() {
   const [txError, setTxError] = useState('');
 
   // Top-up form state
+  const [topUpCardNumber, setTopUpCardNumber] = useState('');
   const [topUpAmount, setTopUpAmount] = useState('');
   const [topUpValidationError, setTopUpValidationError] = useState('');
 
   // Withdraw form state (PIN is cleared immediately after submission)
+  const [withdrawCardNumber, setWithdrawCardNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawPin, setWithdrawPin] = useState('');
   const [withdrawValidationError, setWithdrawValidationError] = useState('');
 
   // Confirmation modal & transaction result feedback
-  const [pendingAction, setPendingAction] = useState(null); // { type: 'TOPUP' | 'WITHDRAW', amount: number }
+  const [pendingAction, setPendingAction] = useState(null); // { type: 'TOPUP' | 'WITHDRAW', cardNumber: string, amount: number }
   const [isProcessing, setIsProcessing] = useState(false);
   const [actionBanner, setActionBanner] = useState(null); // { kind: 'success' | 'declined' | 'error', text: string }
 
@@ -80,10 +87,24 @@ export default function CustomerDashboard() {
     loadTransactions();
   }, [loadBalance, loadTransactions]);
 
+  const handleNumericCardChange = (setter) => (e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 16);
+    setter(digitsOnly);
+  };
+
   const handleTopUpSubmit = (e) => {
     e.preventDefault();
     setTopUpValidationError('');
     setActionBanner(null);
+
+    if (!topUpCardNumber) {
+      setTopUpValidationError('Please enter a 16-digit card number.');
+      return;
+    }
+    if (topUpCardNumber.length !== 16) {
+      setTopUpValidationError('Card number must be exactly 16 digits.');
+      return;
+    }
 
     const parsed = Number(topUpAmount);
     if (!topUpAmount || Number.isNaN(parsed) || parsed <= 0) {
@@ -91,7 +112,7 @@ export default function CustomerDashboard() {
       return;
     }
 
-    setPendingAction({ type: 'TOPUP', amount: parsed });
+    setPendingAction({ type: 'TOPUP', cardNumber: topUpCardNumber, amount: parsed });
   };
 
   const handleWithdrawSubmit = (e) => {
@@ -99,17 +120,26 @@ export default function CustomerDashboard() {
     setWithdrawValidationError('');
     setActionBanner(null);
 
+    if (!withdrawCardNumber) {
+      setWithdrawValidationError('Please enter a 16-digit card number.');
+      return;
+    }
+    if (withdrawCardNumber.length !== 16) {
+      setWithdrawValidationError('Card number must be exactly 16 digits.');
+      return;
+    }
+
     const parsed = Number(withdrawAmount);
     if (!withdrawAmount || Number.isNaN(parsed) || parsed <= 0) {
       setWithdrawValidationError('Please enter a positive withdrawal amount greater than 0.');
       return;
     }
-    if (!withdrawPin.trim()) {
-      setWithdrawValidationError('Please enter your card PIN.');
+    if (!withdrawPin || withdrawPin.length !== 4) {
+      setWithdrawValidationError('Please enter your 4-digit card PIN.');
       return;
     }
 
-    setPendingAction({ type: 'WITHDRAW', amount: parsed });
+    setPendingAction({ type: 'WITHDRAW', cardNumber: withdrawCardNumber, amount: parsed });
   };
 
   const handleConfirmAction = async () => {
@@ -119,12 +149,13 @@ export default function CustomerDashboard() {
 
     try {
       if (pendingAction.type === 'TOPUP') {
-        const result = await submitCustomerTopUp(pendingAction.amount);
+        const result = await submitCustomerTopUp(pendingAction.cardNumber, pendingAction.amount);
         if (result.status === 'SUCCESS') {
           setActionBanner({
             kind: 'success',
             text: `${result.message}. New balance: ${formatCurrency(result.balance)} (Transaction #${result.transactionId}).`,
           });
+          setTopUpCardNumber('');
           setTopUpAmount('');
         } else {
           setActionBanner({
@@ -136,12 +167,17 @@ export default function CustomerDashboard() {
         const pinToSubmit = withdrawPin;
         // Clear PIN immediately so it is never retained beyond the request
         setWithdrawPin('');
-        const result = await submitCustomerWithdraw(pendingAction.amount, pinToSubmit);
+        const result = await submitCustomerWithdraw(
+          pendingAction.cardNumber,
+          pendingAction.amount,
+          pinToSubmit
+        );
         if (result.status === 'SUCCESS') {
           setActionBanner({
             kind: 'success',
             text: `${result.message}. Updated balance: ${formatCurrency(result.balance)} (Transaction #${result.transactionId}).`,
           });
+          setWithdrawCardNumber('');
           setWithdrawAmount('');
         } else {
           setActionBanner({
@@ -201,12 +237,6 @@ export default function CustomerDashboard() {
                   {balanceLoading ? 'Loading...' : formatCurrency(account?.balance)}
                 </span>
               </div>
-              <div className="metric-box">
-                <span className="metric-label">Linked Card</span>
-                <span className="metric-value mono-text">
-                  {balanceLoading ? 'Loading...' : account?.cardNumber || '—'}
-                </span>
-              </div>
             </div>
           )}
         </section>
@@ -231,13 +261,28 @@ export default function CustomerDashboard() {
           {/* Top-Up Form */}
           <div className="card">
             <h3 className="card-title">Top-Up Card</h3>
-            <p className="card-subtitle">Add funds directly to your linked card.</p>
+            <p className="card-subtitle">Enter your 16-digit card number and amount to add funds.</p>
 
             {topUpValidationError && (
               <div className="alert alert-error">{topUpValidationError}</div>
             )}
 
             <form onSubmit={handleTopUpSubmit} className="stack-form">
+              <div className="form-group">
+                <label htmlFor="topup-card-number">Card Number</label>
+                <input
+                  id="topup-card-number"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={16}
+                  value={topUpCardNumber}
+                  onChange={handleNumericCardChange(setTopUpCardNumber)}
+                  placeholder="Enter 16-digit card number"
+                  autoComplete="off"
+                  disabled={isProcessing}
+                />
+              </div>
+
               <div className="form-group">
                 <label htmlFor="topup-amount">Amount (USD)</label>
                 <input
@@ -253,7 +298,7 @@ export default function CustomerDashboard() {
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={isProcessing}>
-                Top-Up Funds
+                {isProcessing ? 'Processing...' : 'Top-Up Funds'}
               </button>
             </form>
           </div>
@@ -261,13 +306,28 @@ export default function CustomerDashboard() {
           {/* Withdraw Form */}
           <div className="card">
             <h3 className="card-title">Withdraw Funds</h3>
-            <p className="card-subtitle">Authorize a withdrawal using your 4-digit card PIN.</p>
+            <p className="card-subtitle">Enter your 16-digit card number, amount, and 4-digit PIN.</p>
 
             {withdrawValidationError && (
               <div className="alert alert-error">{withdrawValidationError}</div>
             )}
 
             <form onSubmit={handleWithdrawSubmit} className="stack-form">
+              <div className="form-group">
+                <label htmlFor="withdraw-card-number">Card Number</label>
+                <input
+                  id="withdraw-card-number"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={16}
+                  value={withdrawCardNumber}
+                  onChange={handleNumericCardChange(setWithdrawCardNumber)}
+                  placeholder="Enter 16-digit card number"
+                  autoComplete="off"
+                  disabled={isProcessing}
+                />
+              </div>
+
               <div className="form-group">
                 <label htmlFor="withdraw-amount">Amount (USD)</label>
                 <input
@@ -288,17 +348,17 @@ export default function CustomerDashboard() {
                   id="withdraw-pin"
                   type="password"
                   inputMode="numeric"
-                  maxLength={8}
+                  maxLength={4}
                   value={withdrawPin}
-                  onChange={(e) => setWithdrawPin(e.target.value)}
-                  placeholder="Enter card PIN"
+                  onChange={(e) => setWithdrawPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="Enter 4-digit PIN"
                   autoComplete="off"
                   disabled={isProcessing}
                 />
               </div>
 
               <button type="submit" className="btn btn-dark" disabled={isProcessing}>
-                Withdraw Funds
+                {isProcessing ? 'Processing...' : 'Withdraw Funds'}
               </button>
             </form>
           </div>
@@ -309,7 +369,7 @@ export default function CustomerDashboard() {
           <div className="section-header-row">
             <div>
               <h3 className="card-title">Transaction History</h3>
-              <p className="card-subtitle">All top-ups and withdrawals on your card.</p>
+              <p className="card-subtitle">All top-ups and withdrawals on your account.</p>
             </div>
             <button
               type="button"
@@ -333,6 +393,7 @@ export default function CustomerDashboard() {
                 <thead>
                   <tr>
                     <th>ID</th>
+                    <th>Card</th>
                     <th>Type</th>
                     <th>Amount</th>
                     <th>Status</th>
@@ -344,6 +405,7 @@ export default function CustomerDashboard() {
                   {transactions.map((tx) => (
                     <tr key={tx.id}>
                       <td className="mono-text">#{tx.id}</td>
+                      <td className="mono-text">{tx.maskedCardNumber || '****'}</td>
                       <td>
                         <TypeBadge type={tx.type} />
                       </td>
@@ -367,8 +429,8 @@ export default function CustomerDashboard() {
         title={pendingAction?.type === 'TOPUP' ? 'Confirm Top-Up' : 'Confirm Withdrawal'}
         message={
           pendingAction?.type === 'TOPUP'
-            ? `Are you sure you want to top up ${formatCurrency(pendingAction?.amount)} to your card (${account?.cardNumber || ''})?`
-            : `Are you sure you want to withdraw ${formatCurrency(pendingAction?.amount)} from your card (${account?.cardNumber || ''})?`
+            ? `Are you sure you want to top up ${formatCurrency(pendingAction?.amount)} to card ${maskCardForDisplay(pendingAction?.cardNumber)}?`
+            : `Are you sure you want to withdraw ${formatCurrency(pendingAction?.amount)} from card ${maskCardForDisplay(pendingAction?.cardNumber)}?`
         }
         confirmLabel={pendingAction?.type === 'TOPUP' ? 'Confirm Top-Up' : 'Confirm Withdrawal'}
         isLoading={isProcessing}

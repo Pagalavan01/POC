@@ -10,14 +10,18 @@ export async function fetchCustomerTransactions() {
   return response.data;
 }
 
-export async function submitCustomerTopUp(amount) {
-  const response = await api.post('/customer/topup', { amount: Number(amount) });
+export async function submitCustomerTopUp(cardNumber, amount) {
+  const response = await api.post('/customer/topup', {
+    cardNumber,
+    amount: Number(amount),
+  });
   return response.data;
 }
 
-export async function submitCustomerWithdraw(amount, pin) {
-  // Never store PIN beyond this request payload; backend resolves card from JWT
+export async function submitCustomerWithdraw(cardNumber, amount, pin) {
+  // Never store PIN beyond this request payload; backend validates card & PIN
   const response = await api.post('/customer/withdraw', {
+    cardNumber,
     amount: Number(amount),
     pin,
   });

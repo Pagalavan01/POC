@@ -4,17 +4,27 @@ import java.math.BigDecimal;
 
 /**
  * Request payload for POST /customer/topup.
- * Card and customer identity are resolved solely from the authenticated JWT.
+ * Customer identity is resolved from the authenticated JWT; cardNumber is entered per transaction.
  */
 public class TopUpRequest {
 
+    private String cardNumber;
     private BigDecimal amount;
 
     public TopUpRequest() {
     }
 
-    public TopUpRequest(BigDecimal amount) {
+    public TopUpRequest(String cardNumber, BigDecimal amount) {
+        this.cardNumber = cardNumber;
         this.amount = amount;
+    }
+
+    public String getCardNumber() {
+        return cardNumber;
+    }
+
+    public void setCardNumber(String cardNumber) {
+        this.cardNumber = cardNumber;
     }
 
     public BigDecimal getAmount() {

@@ -4,19 +4,29 @@ import java.math.BigDecimal;
 
 /**
  * Request payload for POST /customer/withdraw.
- * Customer and card identity are resolved solely from the authenticated JWT.
+ * Customer identity is resolved from the authenticated JWT; cardNumber and pin are entered per transaction.
  */
 public class WithdrawRequest {
 
+    private String cardNumber;
     private BigDecimal amount;
     private String pin;
 
     public WithdrawRequest() {
     }
 
-    public WithdrawRequest(BigDecimal amount, String pin) {
+    public WithdrawRequest(String cardNumber, BigDecimal amount, String pin) {
+        this.cardNumber = cardNumber;
         this.amount = amount;
         this.pin = pin;
+    }
+
+    public String getCardNumber() {
+        return cardNumber;
+    }
+
+    public void setCardNumber(String cardNumber) {
+        this.cardNumber = cardNumber;
     }
 
     public BigDecimal getAmount() {
