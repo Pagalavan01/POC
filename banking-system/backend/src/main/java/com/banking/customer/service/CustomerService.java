@@ -2,6 +2,7 @@ package com.banking.customer.service;
 
 import com.banking.customer.dto.CustomerBalanceResponse;
 import com.banking.customer.dto.TopUpRequest;
+import com.banking.customer.dto.WithdrawRequest;
 import com.banking.dto.TransactionRecordResponse;
 import com.banking.exception.InvalidRequestException;
 import com.banking.exception.ResourceNotFoundException;
@@ -12,6 +13,7 @@ import com.banking.repository.CardRepository;
 import com.banking.repository.CustomerRepository;
 import com.banking.repository.TransactionRepository;
 import com.banking.repository.UserRepository;
+import com.banking.system2.dto.BankingRequest;
 import com.banking.system2.dto.BankingResponse;
 import com.banking.system2.service.BankingService;
 import java.math.BigDecimal;
@@ -58,7 +60,7 @@ public class CustomerService {
         if (cards.isEmpty()) {
             throw new ResourceNotFoundException("No card found for customer");
         }
-        return transactionRepository.findByCardInOrderByTimestampDesc(cards).stream()
+        return transactionRepository.findByCardInOrderByTimestampDescIdDesc(cards).stream()
                 .map(TransactionRecordResponse::from)
                 .toList();
     }
@@ -69,6 +71,22 @@ public class CustomerService {
         }
         Card primaryCard = getPrimaryCardForUsername(username);
         return bankingService.processAuthenticatedTopUp(primaryCard.getCardNumber(), request.getAmount());
+    }
+
+    /**
+     * Resolves the authenticated customer's own card and delegates PIN verification,
+     * pessimistic locking, balance deduction, and audit recording to System 2 (BankingService).
+     */
+    public BankingResponse withdraw(String username, WithdrawRequest request) {
+        if (request == null || request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("Amount must be greater than zero");
+        }
+        if (request.getPin() == null || request.getPin().isBlank()) {
+            throw new InvalidRequestException("Missing required field: pin");
+        }
+        Card primaryCard = getPrimaryCardForUsername(username);
+        return bankingService.process(
+                new BankingRequest(primaryCard.getCardNumber(), request.getPin(), request.getAmount(), "WITHDRAW"));
     }
 
     private Customer getCustomerByUsername(String username) {

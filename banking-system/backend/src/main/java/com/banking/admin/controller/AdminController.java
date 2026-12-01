@@ -36,7 +36,7 @@ public class AdminController {
             @RequestParam(required = false) Integer size) {
 
         if (page == null && size == null) {
-            List<TransactionRecordResponse> all = transactionRepository.findAllByOrderByTimestampDesc().stream()
+            List<TransactionRecordResponse> all = transactionRepository.findAllByOrderByTimestampDescIdDesc().stream()
                     .map(TransactionRecordResponse::from)
                     .toList();
             return ResponseEntity.ok(all);
@@ -49,7 +49,7 @@ public class AdminController {
         }
 
         Page<TransactionRecordResponse> paged = transactionRepository
-                .findAllByOrderByTimestampDesc(PageRequest.of(pageNumber, pageSize))
+                .findAllByOrderByTimestampDescIdDesc(PageRequest.of(pageNumber, pageSize))
                 .map(TransactionRecordResponse::from);
         return ResponseEntity.ok(paged);
     }

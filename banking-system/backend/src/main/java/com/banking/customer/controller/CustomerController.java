@@ -2,6 +2,7 @@ package com.banking.customer.controller;
 
 import com.banking.customer.dto.CustomerBalanceResponse;
 import com.banking.customer.dto.TopUpRequest;
+import com.banking.customer.dto.WithdrawRequest;
 import com.banking.customer.service.CustomerService;
 import com.banking.dto.TransactionRecordResponse;
 import com.banking.system2.dto.BankingResponse;
@@ -45,5 +46,12 @@ public class CustomerController {
             Authentication authentication,
             @RequestBody TopUpRequest request) {
         return ResponseEntity.ok(customerService.topUp(authentication.getName(), request));
+    }
+
+    @PostMapping("/withdraw")
+    public ResponseEntity<BankingResponse> withdraw(
+            Authentication authentication,
+            @RequestBody WithdrawRequest request) {
+        return ResponseEntity.ok(customerService.withdraw(authentication.getName(), request));
     }
 }

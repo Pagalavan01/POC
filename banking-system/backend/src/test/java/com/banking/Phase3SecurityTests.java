@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.banking.customer.dto.TopUpRequest;
+import com.banking.customer.dto.WithdrawRequest;
+import com.banking.customer.service.CustomerService;
 import com.banking.model.Card;
 import com.banking.model.Transaction;
 import com.banking.model.Transaction.TransactionStatus;
@@ -23,10 +25,17 @@ import com.banking.security.JwtService;
 import com.banking.security.dto.LoginRequest;
 import com.banking.system1.dto.TransactionRequest;
 import com.banking.system2.dto.BankingRequest;
+import com.banking.system2.dto.BankingResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +72,9 @@ class Phase3SecurityTests {
 
     @Autowired
     private BCryptPasswordEncoder passwordEncoder;
+
+    @Autowired
+    private CustomerService customerService;
 
     @BeforeEach
     @AfterEach
@@ -320,6 +332,160 @@ class Phase3SecurityTests {
         } finally {
             userRepository.delete(orphanCustomer);
         }
+    }
+
+    // --- Customer Withdrawal API tests ---
+
+    @Test
+    void customerCanWithdrawSuccessfullyAndAppearsInHistory() throws Exception {
+        String aliceToken = loginAndGetToken("alice", "password123");
+
+        // Top-up first, then withdraw, to verify both appear in customer history
+        mockMvc.perform(post("/customer/topup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new TopUpRequest(new BigDecimal("100")))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("500"), "1234"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.message").value("Withdrawal successful"))
+                .andExpect(jsonPath("$.transactionId").isNumber())
+                .andExpect(jsonPath("$.amount").value(500.00))
+                .andExpect(jsonPath("$.balance").value(1100.00));
+
+        Card aliceCard = cardRepository.findByCardNumber("4111111111111234").orElseThrow();
+        assertThat(aliceCard.getBalance()).isEqualByComparingTo("1100.00");
+
+        mockMvc.perform(get("/customer/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].type").value("WITHDRAW"))
+                .andExpect(jsonPath("$[0].status").value("SUCCESS"))
+                .andExpect(jsonPath("$[1].type").value("TOPUP"));
+    }
+
+    @Test
+    void customerWithdrawalWithInsufficientBalanceOrIncorrectPinIsDeclinedAndBalanceUnchanged() throws Exception {
+        String bobToken = loginAndGetToken("bob", "password123");
+
+        // Insufficient balance (Bob has 500.00)
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("1000"), "9876"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.message").value("Insufficient balance"));
+
+        // Incorrect PIN
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("100"), "0000"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.message").value("Incorrect PIN"));
+
+        Card bobCard = cardRepository.findByCardNumber("4111111111115678").orElseThrow();
+        assertThat(bobCard.getBalance()).isEqualByComparingTo("500.00");
+        assertThat(transactionRepository.findByCardOrderByTimestampDesc(bobCard)).hasSize(2);
+    }
+
+    @Test
+    void customerWithdrawalWithZeroOrNegativeAmountReturnsBadRequest() throws Exception {
+        String aliceToken = loginAndGetToken("alice", "password123");
+
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WithdrawRequest(BigDecimal.ZERO, "1234"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("ERROR"))
+                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WithdrawRequest(new BigDecimal("-50"), "1234"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("ERROR"))
+                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+    }
+
+    @Test
+    void customerWithdrawalSecurityAndIsolationChecks() throws Exception {
+        // Unauthenticated -> 401
+        mockMvc.perform(post("/customer/withdraw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100,\"pin\":\"1234\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // ADMIN -> 403 Forbidden
+        String adminToken = loginAndGetToken("admin", "admin123");
+        mockMvc.perform(post("/customer/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100,\"pin\":\"1234\"}"))
+                .andExpect(status().isForbidden());
+
+        // Alice attempting to pass Bob's cardNumber/customerId in payload/query still only affects Alice's card
+        String aliceToken = loginAndGetToken("alice", "password123");
+        mockMvc.perform(post("/customer/withdraw?customerId=2")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100,\"pin\":\"1234\",\"cardNumber\":\"4111111111115678\",\"cardId\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.balance").value(1400.00));
+
+        assertThat(cardRepository.findByCardNumber("4111111111111234").orElseThrow().getBalance())
+                .isEqualByComparingTo("1400.00");
+        assertThat(cardRepository.findByCardNumber("4111111111115678").orElseThrow().getBalance())
+                .isEqualByComparingTo("500.00");
+    }
+
+    @Test
+    void concurrentCustomerWithdrawalsCannotOverdrawAccount() throws Exception {
+        // Bob starts with 500.00; 5 concurrent 200.00 withdrawals -> only 2 succeed, leaving 100.00.
+        int threadCount = 5;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<Future<BankingResponse>> futures = new ArrayList<>();
+
+        for (int i = 0; i < threadCount; i++) {
+            futures.add(executor.submit(() -> {
+                readyLatch.countDown();
+                startLatch.await();
+                return customerService.withdraw("bob", new WithdrawRequest(new BigDecimal("200"), "9876"));
+            }));
+        }
+
+        readyLatch.await();
+        startLatch.countDown();
+
+        int successCount = 0;
+        int declinedCount = 0;
+        for (Future<BankingResponse> future : futures) {
+            BankingResponse response = future.get();
+            if ("SUCCESS".equals(response.getStatus())) {
+                successCount++;
+            } else if ("DECLINED".equals(response.getStatus())) {
+                declinedCount++;
+            }
+        }
+        executor.shutdown();
+
+        assertThat(successCount).isEqualTo(2);
+        assertThat(declinedCount).isEqualTo(3);
+        assertThat(cardRepository.findByCardNumber("4111111111115678").orElseThrow().getBalance())
+                .isEqualByComparingTo("100.00");
     }
 
     private String loginAndGetToken(String username, String password) throws Exception {

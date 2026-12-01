@@ -18,9 +18,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     List<Transaction> findByCardIdOrderByTimestampDesc(Long cardId);
 
-    List<Transaction> findByCardInOrderByTimestampDesc(List<Card> cards);
+    List<Transaction> findByCardInOrderByTimestampDescIdDesc(List<Card> cards);
 
-    List<Transaction> findAllByOrderByTimestampDesc();
+    List<Transaction> findAllByOrderByTimestampDescIdDesc();
 
-    Page<Transaction> findAllByOrderByTimestampDesc(Pageable pageable);
+    Page<Transaction> findAllByOrderByTimestampDescIdDesc(Pageable pageable);
 }
