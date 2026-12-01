@@ -1,6 +1,7 @@
 package com.banking.system2.service;
 
 import com.banking.exception.InvalidRequestException;
+import com.banking.exception.ResourceNotFoundException;
 import com.banking.model.Card;
 import com.banking.model.Transaction;
 import com.banking.model.Transaction.TransactionStatus;
@@ -77,12 +78,44 @@ public class BankingService {
         }
 
         // TOPUP
+        return applyTopUp(card, amount);
+    }
+
+    /**
+     * Processes an authenticated customer top-up without requiring a PIN re-entry,
+     * preserving the same card-range rule, row locking, BigDecimal math, and transaction audit trail.
+     */
+    @Transactional
+    public BankingResponse processAuthenticatedTopUp(String cardNumber, BigDecimal rawAmount) {
+        if (isBlank(cardNumber)) {
+            throw new InvalidRequestException("Card number is required");
+        }
+        if (rawAmount == null || rawAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("Amount must be greater than zero");
+        }
+
+        String trimmedCardNumber = cardNumber.trim();
+        BigDecimal amount = rawAmount.setScale(2, RoundingMode.HALF_UP);
+
+        if (!trimmedCardNumber.startsWith("4")) {
+            saveDeclinedTransaction(
+                    null, Card.maskCardNumber(trimmedCardNumber), TransactionType.TOPUP, amount, "Card range not supported");
+            return BankingResponse.declined("Card range not supported");
+        }
+
+        Card card = cardRepository.findByCardNumberForUpdate(trimmedCardNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Card not found"));
+
+        return applyTopUp(card, amount);
+    }
+
+    private BankingResponse applyTopUp(Card card, BigDecimal amount) {
         BigDecimal updatedBalance = card.getBalance().add(amount);
         card.setBalance(updatedBalance);
         cardRepository.save(card);
 
         Transaction savedTx = transactionRepository.save(
-                new Transaction(card, card.getMaskedCardNumber(), txType, amount, TransactionStatus.SUCCESS, "Top-up successful"));
+                new Transaction(card, card.getMaskedCardNumber(), TransactionType.TOPUP, amount, TransactionStatus.SUCCESS, "Top-up successful"));
         return BankingResponse.success("Top-up successful", savedTx.getId(), amount, updatedBalance);
     }
 
