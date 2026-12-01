@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AUTH_EXPIRED_EVENT, TOKEN_STORAGE_KEY, USER_STORAGE_KEY } from '../services/api';
 import { loginRequest } from '../services/authService';
+import { CUSTOMER_MESSAGES } from '../utils/messages';
 
 const AuthContext = createContext(null);
 
@@ -28,7 +29,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const handleExpired = (event) => {
-      clearAuth(event.detail || 'Session expired. Please sign in again.');
+      clearAuth(event.detail || CUSTOMER_MESSAGES.SESSION_EXPIRED);
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);

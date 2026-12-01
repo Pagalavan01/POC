@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 public class BankingResponse {
 
     private String status;
+    private String errorCode;
     private String message;
     private Long transactionId;
     private BigDecimal amount;
@@ -18,8 +19,10 @@ public class BankingResponse {
     public BankingResponse() {
     }
 
-    private BankingResponse(String status, String message, Long transactionId, BigDecimal amount, BigDecimal balance) {
+    private BankingResponse(
+            String status, String errorCode, String message, Long transactionId, BigDecimal amount, BigDecimal balance) {
         this.status = status;
+        this.errorCode = errorCode;
         this.message = message;
         this.transactionId = transactionId;
         this.amount = amount;
@@ -27,15 +30,23 @@ public class BankingResponse {
     }
 
     public static BankingResponse success(String message, Long transactionId, BigDecimal amount, BigDecimal balance) {
-        return new BankingResponse("SUCCESS", message, transactionId, amount, balance);
+        return new BankingResponse("SUCCESS", null, message, transactionId, amount, balance);
     }
 
     public static BankingResponse declined(String message) {
-        return new BankingResponse("DECLINED", message, null, null, null);
+        return new BankingResponse("DECLINED", null, message, null, null, null);
+    }
+
+    public static BankingResponse declined(String errorCode, String message) {
+        return new BankingResponse("DECLINED", errorCode, message, null, null, null);
     }
 
     public static BankingResponse error(String message) {
-        return new BankingResponse("ERROR", message, null, null, null);
+        return new BankingResponse("ERROR", null, message, null, null, null);
+    }
+
+    public static BankingResponse error(String errorCode, String message) {
+        return new BankingResponse("ERROR", errorCode, message, null, null, null);
     }
 
     public String getStatus() {
@@ -44,6 +55,14 @@ public class BankingResponse {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public void setErrorCode(String errorCode) {
+        this.errorCode = errorCode;
     }
 
     public String getMessage() {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { GLOBAL_MESSAGES } from '../utils/messages';
 
 export default function LoginPage() {
   const { isAuthenticated, user, login, sessionMessage, clearSessionMessage } = useAuth();
@@ -8,6 +9,7 @@ export default function LoginPage() {
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -19,11 +21,25 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) {
+      setError(GLOBAL_MESSAGES.DUPLICATE_SUBMISSION);
+      return;
+    }
+
     setError('');
+    setFieldErrors({});
     clearSessionMessage();
 
-    if (!username.trim() || !password) {
-      setError('Please enter both username and password.');
+    const nextFieldErrors = {};
+    if (!username.trim()) {
+      nextFieldErrors.username = 'Please enter your username.';
+    }
+    if (!password) {
+      nextFieldErrors.password = 'Please enter your password.';
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError(GLOBAL_MESSAGES.LOGIN_REQUIRED_FIELDS);
       return;
     }
 
@@ -36,7 +52,7 @@ export default function LoginPage() {
         { replace: true }
       );
     } catch (err) {
-      setError(err.userMessage || 'Invalid username or password.');
+      setError(err.userMessage || GLOBAL_MESSAGES.INVALID_CREDENTIALS);
     } finally {
       setIsSubmitting(false);
     }
@@ -60,12 +76,18 @@ export default function LoginPage() {
             <input
               id="username"
               type="text"
+              className={fieldErrors.username ? 'input-error' : ''}
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: '' }));
+              }}
               placeholder="Enter your username"
               autoComplete="username"
+              aria-invalid={Boolean(fieldErrors.username)}
               disabled={isSubmitting}
             />
+            {fieldErrors.username && <span className="field-error">{fieldErrors.username}</span>}
           </div>
 
           <div className="form-group">
@@ -73,12 +95,18 @@ export default function LoginPage() {
             <input
               id="password"
               type="password"
+              className={fieldErrors.password ? 'input-error' : ''}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: '' }));
+              }}
               placeholder="Enter your password"
               autoComplete="current-password"
+              aria-invalid={Boolean(fieldErrors.password)}
               disabled={isSubmitting}
             />
+            {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
           </div>
 
           <button type="submit" className="btn btn-primary btn-full" disabled={isSubmitting}>

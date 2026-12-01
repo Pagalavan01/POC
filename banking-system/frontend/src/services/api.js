@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { CUSTOMER_MESSAGES, mapApiErrorToMessage } from '../utils/messages';
 
 export const TOKEN_STORAGE_KEY = 'banking_jwt_token';
 export const USER_STORAGE_KEY = 'banking_user';
@@ -6,6 +7,7 @@ export const AUTH_EXPIRED_EVENT = 'banking:auth-expired';
 
 const api = axios.create({
   baseURL: 'http://localhost:8080',
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -29,7 +31,6 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const requestUrl = error.config?.url || '';
-    const backendMessage = error.response?.data?.message;
 
     // If a protected endpoint returns 401, clear session and notify AuthContext
     if (status === 401 && !requestUrl.includes('/auth/login')) {
@@ -37,16 +38,12 @@ api.interceptors.response.use(
       sessionStorage.removeItem(USER_STORAGE_KEY);
       window.dispatchEvent(
         new CustomEvent(AUTH_EXPIRED_EVENT, {
-          detail: backendMessage || 'Your session has expired. Please sign in again.',
+          detail: CUSTOMER_MESSAGES.SESSION_EXPIRED,
         })
       );
     }
 
-    error.userMessage =
-      backendMessage ||
-      (status === 403
-        ? 'You do not have permission to perform this action.'
-        : error.message || 'Unable to reach the banking server.');
+    error.userMessage = mapApiErrorToMessage(error);
 
     return Promise.reject(error);
   }

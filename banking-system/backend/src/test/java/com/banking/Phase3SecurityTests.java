@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.banking.customer.dto.TopUpRequest;
 import com.banking.customer.dto.WithdrawRequest;
 import com.banking.customer.service.CustomerService;
+import com.banking.exception.BankingErrorCodes;
 import com.banking.model.Card;
 import com.banking.model.Transaction;
 import com.banking.model.Transaction.TransactionStatus;
@@ -138,14 +139,16 @@ class Phase3SecurityTests {
                         .content(objectMapper.writeValueAsString(new LoginRequest("alice", "wrongpass"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Invalid username or password"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CREDENTIALS))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CREDENTIALS));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LoginRequest("unknownuser", "password123"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Invalid username or password"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CREDENTIALS))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CREDENTIALS));
     }
 
     @Test
@@ -154,7 +157,8 @@ class Phase3SecurityTests {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.jwt.token"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Invalid JWT token"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.AUTH_INVALID))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_SESSION_EXPIRED));
 
         User alice = userRepository.findByUsername("alice").orElseThrow();
         String expiredToken = jwtService.generateToken(alice, -5000L);
@@ -163,7 +167,8 @@ class Phase3SecurityTests {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + expiredToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("JWT token has expired"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.SESSION_EXPIRED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_SESSION_EXPIRED));
     }
 
     // --- Role-Based Authorization tests ---
@@ -299,7 +304,7 @@ class Phase3SecurityTests {
                                 new TopUpRequest("4111111111111234", new BigDecimal("500")))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Top-up successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_TOPUP_SUCCESS))
                 .andExpect(jsonPath("$.amount").value(500.00))
                 .andExpect(jsonPath("$.balance").value(2000.00));
 
@@ -317,7 +322,8 @@ class Phase3SecurityTests {
                                 new TopUpRequest("4111111111111234", new BigDecimal("-25")))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
     }
 
     @Test
@@ -357,7 +363,7 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("4111111111111234", new BigDecimal("500"), "1234"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Withdrawal successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_WITHDRAW_SUCCESS))
                 .andExpect(jsonPath("$.transactionId").isNumber())
                 .andExpect(jsonPath("$.amount").value(500.00))
                 .andExpect(jsonPath("$.balance").value(1100.00));
@@ -386,7 +392,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("4111111111115678", new BigDecimal("1000"), "9876"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Insufficient balance"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INSUFFICIENT_BALANCE))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INSUFFICIENT_BALANCE));
 
         // Incorrect PIN
         mockMvc.perform(post("/customer/withdraw")
@@ -396,7 +403,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("4111111111115678", new BigDecimal("100"), "0000"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Incorrect PIN"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INCORRECT_PIN))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INCORRECT_PIN));
 
         Card bobCard = cardRepository.findByCardNumber("4111111111115678").orElseThrow();
         assertThat(bobCard.getBalance()).isEqualByComparingTo("500.00");
@@ -414,7 +422,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("4111111111111234", BigDecimal.ZERO, "1234"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
 
         mockMvc.perform(post("/customer/withdraw")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + aliceToken)
@@ -423,7 +432,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("4111111111111234", new BigDecimal("-50"), "1234"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
     }
 
     @Test
@@ -449,7 +459,9 @@ class Phase3SecurityTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new WithdrawRequest("4111111111115678", new BigDecimal("100"), "9876"))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.CARD_UNAUTHORIZED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_CARD_UNAUTHORIZED));
 
         assertThat(cardRepository.findByCardNumber("4111111111111234").orElseThrow().getBalance())
                 .isEqualByComparingTo("1500.00");
@@ -469,7 +481,8 @@ class Phase3SecurityTests {
                                 new TopUpRequest("5111111111111234", new BigDecimal("100")))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Card range not supported"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.CARD_NOT_SUPPORTED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_UNSUPPORTED_CARD));
 
         // Unsupported card starting with 6 (Withdraw) -> DECLINED by System 1
         mockMvc.perform(post("/customer/withdraw")
@@ -479,7 +492,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("6111111111111234", new BigDecimal("100"), "1234"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Card range not supported"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.CARD_NOT_SUPPORTED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_UNSUPPORTED_CARD));
 
         // Invalid card length -> 400 Bad Request
         mockMvc.perform(post("/customer/topup")
@@ -489,7 +503,8 @@ class Phase3SecurityTests {
                                 new TopUpRequest("4111", new BigDecimal("100")))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Card number must be exactly 16 digits"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CARD_FORMAT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CARD_FORMAT));
 
         // Empty card number -> 400 Bad Request
         mockMvc.perform(post("/customer/withdraw")
@@ -499,7 +514,8 @@ class Phase3SecurityTests {
                                 new WithdrawRequest("", new BigDecimal("100"), "1234"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Missing required field: cardNumber"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CARD_FORMAT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CARD_FORMAT));
 
         // Both declined unsupported-card transactions appear in Admin Transaction Overview
         String adminToken = loginAndGetToken("admin", "admin123");
@@ -508,9 +524,9 @@ class Phase3SecurityTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[0].status").value("DECLINED"))
-                .andExpect(jsonPath("$[0].reason").value("Card range not supported"))
+                .andExpect(jsonPath("$[0].reason").value(BankingErrorCodes.MSG_UNSUPPORTED_CARD))
                 .andExpect(jsonPath("$[1].status").value("DECLINED"))
-                .andExpect(jsonPath("$[1].reason").value("Card range not supported"));
+                .andExpect(jsonPath("$[1].reason").value(BankingErrorCodes.MSG_UNSUPPORTED_CARD));
     }
 
     @Test

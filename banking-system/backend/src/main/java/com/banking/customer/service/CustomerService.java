@@ -4,6 +4,7 @@ import com.banking.customer.dto.CustomerBalanceResponse;
 import com.banking.customer.dto.TopUpRequest;
 import com.banking.customer.dto.WithdrawRequest;
 import com.banking.dto.TransactionRecordResponse;
+import com.banking.exception.BankingErrorCodes;
 import com.banking.exception.InvalidRequestException;
 import com.banking.exception.ResourceNotFoundException;
 import com.banking.model.Card;
@@ -73,10 +74,12 @@ public class CustomerService {
      */
     public BankingResponse topUp(String username, TopUpRequest request) {
         if (request == null) {
-            throw new InvalidRequestException("Request body is required");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
         assertCardNotOwnedByAnotherCustomer(username, request.getCardNumber());
         return transactionService.handleCustomerTopUp(request.getCardNumber(), request.getAmount());
@@ -88,10 +91,12 @@ public class CustomerService {
      */
     public BankingResponse withdraw(String username, WithdrawRequest request) {
         if (request == null) {
-            throw new InvalidRequestException("Request body is required");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
         assertCardNotOwnedByAnotherCustomer(username, request.getCardNumber());
         return transactionService.handleCustomerWithdrawal(
@@ -106,7 +111,7 @@ public class CustomerService {
         Optional<Card> existingCard = cardRepository.findByCardNumber(rawCardNumber.trim());
         if (existingCard.isPresent()
                 && !existingCard.get().getCustomer().getId().equals(authenticatedCustomer.getId())) {
-            throw new AccessDeniedException("You are not authorized to use this card");
+            throw new AccessDeniedException(BankingErrorCodes.MSG_CARD_UNAUTHORIZED);
         }
     }
 

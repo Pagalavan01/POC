@@ -1,5 +1,6 @@
 package com.banking.security;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.system2.dto.BankingResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
@@ -60,10 +61,12 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) ->
                                 writeErrorResponse(response, HttpStatus.UNAUTHORIZED,
-                                        "Authentication required: missing or invalid JWT token"))
+                                        BankingErrorCodes.AUTH_REQUIRED,
+                                        BankingErrorCodes.MSG_SESSION_EXPIRED))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 writeErrorResponse(response, HttpStatus.FORBIDDEN,
-                                        "Access denied: insufficient permissions"))
+                                        BankingErrorCodes.ACCESS_DENIED,
+                                        BankingErrorCodes.MSG_ACCESS_DENIED))
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
@@ -83,10 +86,11 @@ public class SecurityConfig {
         return source;
     }
 
-    private void writeErrorResponse(HttpServletResponse response, HttpStatus status, String message)
+    private void writeErrorResponse(
+            HttpServletResponse response, HttpStatus status, String errorCode, String message)
             throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.getWriter().write(objectMapper.writeValueAsString(BankingResponse.error(message)));
+        response.getWriter().write(objectMapper.writeValueAsString(BankingResponse.error(errorCode, message)));
     }
 }

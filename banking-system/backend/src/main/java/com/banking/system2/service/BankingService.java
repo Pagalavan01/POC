@@ -1,5 +1,6 @@
 package com.banking.system2.service;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.exception.InvalidRequestException;
 import com.banking.exception.ResourceNotFoundException;
 import com.banking.model.Card;
@@ -52,29 +53,35 @@ public class BankingService {
         // Lock the card row for update so concurrent transactions serialize safely
         Card card = cardRepository.findByCardNumberForUpdate(cardNumber).orElse(null);
         if (card == null) {
-            saveDeclinedTransaction(null, Card.maskCardNumber(cardNumber), txType, amount, "Invalid card number");
-            return BankingResponse.declined("Invalid card number");
+            saveDeclinedTransaction(
+                    null, Card.maskCardNumber(cardNumber), txType, amount, BankingErrorCodes.MSG_INVALID_CARD);
+            return BankingResponse.declined(BankingErrorCodes.INVALID_CARD, BankingErrorCodes.MSG_INVALID_CARD);
         }
 
         // Authenticate PIN using SHA-256 constant-time verification
         if (!pinHashService.verifyPin(request.getPin(), card.getPinHash())) {
-            saveDeclinedTransaction(card, card.getMaskedCardNumber(), txType, amount, "Incorrect PIN");
-            return BankingResponse.declined("Incorrect PIN");
+            saveDeclinedTransaction(
+                    card, card.getMaskedCardNumber(), txType, amount, BankingErrorCodes.MSG_INCORRECT_PIN);
+            return BankingResponse.declined(BankingErrorCodes.INCORRECT_PIN, BankingErrorCodes.MSG_INCORRECT_PIN);
         }
 
         // Execute WITHDRAW or TOPUP
         if (txType == TransactionType.WITHDRAW) {
             if (card.getBalance().compareTo(amount) < 0) {
-                saveDeclinedTransaction(card, card.getMaskedCardNumber(), txType, amount, "Insufficient balance");
-                return BankingResponse.declined("Insufficient balance");
+                saveDeclinedTransaction(
+                        card, card.getMaskedCardNumber(), txType, amount, BankingErrorCodes.MSG_INSUFFICIENT_BALANCE);
+                return BankingResponse.declined(
+                        BankingErrorCodes.INSUFFICIENT_BALANCE, BankingErrorCodes.MSG_INSUFFICIENT_BALANCE);
             }
             BigDecimal updatedBalance = card.getBalance().subtract(amount);
             card.setBalance(updatedBalance);
             cardRepository.save(card);
 
             Transaction savedTx = transactionRepository.save(
-                    new Transaction(card, card.getMaskedCardNumber(), txType, amount, TransactionStatus.SUCCESS, "Withdrawal successful"));
-            return BankingResponse.success("Withdrawal successful", savedTx.getId(), amount, updatedBalance);
+                    new Transaction(card, card.getMaskedCardNumber(), txType, amount, TransactionStatus.SUCCESS,
+                            BankingErrorCodes.MSG_WITHDRAW_SUCCESS));
+            return BankingResponse.success(
+                    BankingErrorCodes.MSG_WITHDRAW_SUCCESS, savedTx.getId(), amount, updatedBalance);
         }
 
         // TOPUP
@@ -88,10 +95,12 @@ public class BankingService {
     @Transactional
     public BankingResponse processAuthenticatedTopUp(String cardNumber, BigDecimal rawAmount) {
         if (isBlank(cardNumber)) {
-            throw new InvalidRequestException("Card number is required");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_CARD_FORMAT, BankingErrorCodes.MSG_INVALID_CARD_FORMAT);
         }
         if (rawAmount == null || rawAmount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
 
         String trimmedCardNumber = cardNumber.trim();
@@ -99,12 +108,15 @@ public class BankingService {
 
         if (!trimmedCardNumber.startsWith("4")) {
             saveDeclinedTransaction(
-                    null, Card.maskCardNumber(trimmedCardNumber), TransactionType.TOPUP, amount, "Card range not supported");
-            return BankingResponse.declined("Card range not supported");
+                    null, Card.maskCardNumber(trimmedCardNumber), TransactionType.TOPUP, amount,
+                    BankingErrorCodes.MSG_UNSUPPORTED_CARD);
+            return BankingResponse.declined(
+                    BankingErrorCodes.CARD_NOT_SUPPORTED, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
         }
 
         Card card = cardRepository.findByCardNumberForUpdate(trimmedCardNumber)
-                .orElseThrow(() -> new ResourceNotFoundException("Card not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        BankingErrorCodes.INVALID_CARD, BankingErrorCodes.MSG_INVALID_CARD));
 
         return applyTopUp(card, amount);
     }
@@ -115,8 +127,10 @@ public class BankingService {
         cardRepository.save(card);
 
         Transaction savedTx = transactionRepository.save(
-                new Transaction(card, card.getMaskedCardNumber(), TransactionType.TOPUP, amount, TransactionStatus.SUCCESS, "Top-up successful"));
-        return BankingResponse.success("Top-up successful", savedTx.getId(), amount, updatedBalance);
+                new Transaction(card, card.getMaskedCardNumber(), TransactionType.TOPUP, amount,
+                        TransactionStatus.SUCCESS, BankingErrorCodes.MSG_TOPUP_SUCCESS));
+        return BankingResponse.success(
+                BankingErrorCodes.MSG_TOPUP_SUCCESS, savedTx.getId(), amount, updatedBalance);
     }
 
     /**
@@ -134,22 +148,24 @@ public class BankingService {
      */
     public void validateBasicFields(BankingRequest request) {
         if (request == null) {
-            throw new InvalidRequestException("Request body is required");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
         if (isBlank(request.getCardNumber())) {
-            throw new InvalidRequestException("Missing required field: cardNumber");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_CARD_FORMAT, BankingErrorCodes.MSG_INVALID_CARD_FORMAT);
         }
         if (isBlank(request.getPin())) {
-            throw new InvalidRequestException("Missing required field: pin");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
-        if (request.getAmount() == null) {
-            throw new InvalidRequestException("Missing required field: amount");
-        }
-        if (request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
         if (isBlank(request.getType())) {
-            throw new InvalidRequestException("Missing required field: type");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
         parseTransactionType(request.getType());
     }
@@ -162,7 +178,8 @@ public class BankingService {
         if ("TOPUP".equals(normalized)) {
             return TransactionType.TOPUP;
         }
-        throw new InvalidRequestException("Invalid transaction type. Allowed values: withdraw, topup");
+        throw new InvalidRequestException(
+                BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
     }
 
     private void saveDeclinedTransaction(

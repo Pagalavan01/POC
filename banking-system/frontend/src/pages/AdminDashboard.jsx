@@ -2,14 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBadge, TypeBadge } from '../components/StatusBadge';
 import AdminLayout from '../layouts/AdminLayout';
 import { fetchAdminTransactions } from '../services/adminService';
-
-function formatCurrency(value) {
-  const num = Number(value ?? 0);
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(num);
-}
+import { formatCurrency } from '../utils/currency';
+import { CUSTOMER_MESSAGES, formatAdminReason } from '../utils/messages';
 
 function formatDateTime(isoString) {
   if (!isoString) return '—';
@@ -39,7 +33,7 @@ export default function AdminDashboard() {
       const data = await fetchAdminTransactions();
       setTransactions(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.userMessage || 'Failed to load transactions.');
+      setError(err.userMessage || CUSTOMER_MESSAGES.TRANSACTIONS_LOAD_FAILURE);
     } finally {
       setLoading(false);
     }
@@ -261,7 +255,7 @@ export default function AdminDashboard() {
                         <td>
                           <StatusBadge status={tx.status} />
                         </td>
-                        <td>{tx.reason || '—'}</td>
+                        <td>{formatAdminReason(tx.reason)}</td>
                         <td>{formatDateTime(tx.timestamp)}</td>
                       </tr>
                     ))}

@@ -1,5 +1,6 @@
 package com.banking.security;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.exception.InvalidRequestException;
 import com.banking.model.User;
 import com.banking.repository.UserRepository;
@@ -34,15 +35,16 @@ public class AuthService {
      */
     public LoginResponse login(LoginRequest request) {
         if (request == null || isBlank(request.getUsername()) || isBlank(request.getPassword())) {
-            throw new InvalidRequestException("Username and password are required");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, "Username and password are required.");
         }
 
         String username = request.getUsername().trim();
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new BadCredentialsException("Invalid username or password"));
+                .orElseThrow(() -> new BadCredentialsException(BankingErrorCodes.MSG_INVALID_CREDENTIALS));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new BadCredentialsException("Invalid username or password");
+            throw new BadCredentialsException(BankingErrorCodes.MSG_INVALID_CREDENTIALS);
         }
 
         String token = jwtService.generateToken(user);

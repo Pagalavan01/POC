@@ -19,6 +19,9 @@
   --error-bg: #fef2f2;
   --error-text: #991b1b;
   --error-border: #fecaca;
+  --info-bg: #eff6ff;
+  --info-text: #1e40af;
+  --info-border: #bfdbfe;
   --radius: 10px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
@@ -430,6 +433,22 @@ body {
   background-color: var(--error-bg);
   color: var(--error-text);
   border-color: var(--error-border);
+}
+
+.alert-info {
+  background-color: var(--info-bg);
+  color: var(--info-text);
+  border-color: var(--info-border);
+}
+
+.input-error {
+  border-color: #dc2626 !important;
+}
+
+.field-error {
+  font-size: 0.82rem;
+  color: var(--error-text);
+  font-weight: 500;
 }
 
 .state-box {

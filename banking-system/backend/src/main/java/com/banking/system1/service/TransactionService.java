@@ -1,5 +1,6 @@
 package com.banking.system1.service;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.exception.InvalidRequestException;
 import com.banking.system1.dto.TransactionRequest;
 import com.banking.system2.dto.BankingRequest;
@@ -45,8 +46,9 @@ public class TransactionService {
                     trimmedCardNumber,
                     bankingRequest.getType(),
                     bankingRequest.getAmount(),
-                    "Card range not supported");
-            return BankingResponse.declined("Card range not supported");
+                    BankingErrorCodes.MSG_UNSUPPORTED_CARD);
+            return BankingResponse.declined(
+                    BankingErrorCodes.CARD_NOT_SUPPORTED, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
         }
 
         // Step 6-7: Forward valid request to System 2 and return its response
@@ -60,13 +62,15 @@ public class TransactionService {
     public BankingResponse handleCustomerTopUp(String cardNumber, BigDecimal amount) {
         String trimmedCardNumber = validateCardNumberFormat(cardNumber);
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
 
         if (!trimmedCardNumber.startsWith("4")) {
             bankingService.recordDeclinedAttempt(
-                    trimmedCardNumber, "TOPUP", amount, "Card range not supported");
-            return BankingResponse.declined("Card range not supported");
+                    trimmedCardNumber, "TOPUP", amount, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
+            return BankingResponse.declined(
+                    BankingErrorCodes.CARD_NOT_SUPPORTED, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
         }
 
         return bankingService.processAuthenticatedTopUp(trimmedCardNumber, amount);
@@ -79,16 +83,19 @@ public class TransactionService {
     public BankingResponse handleCustomerWithdrawal(String cardNumber, String pin, BigDecimal amount) {
         String trimmedCardNumber = validateCardNumberFormat(cardNumber);
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidRequestException("Amount must be greater than zero");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_AMOUNT, BankingErrorCodes.MSG_INVALID_AMOUNT);
         }
         if (pin == null || pin.isBlank()) {
-            throw new InvalidRequestException("Missing required field: pin");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.GATEWAY_VALIDATION_FAILED, BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED);
         }
 
         if (!trimmedCardNumber.startsWith("4")) {
             bankingService.recordDeclinedAttempt(
-                    trimmedCardNumber, "WITHDRAW", amount, "Card range not supported");
-            return BankingResponse.declined("Card range not supported");
+                    trimmedCardNumber, "WITHDRAW", amount, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
+            return BankingResponse.declined(
+                    BankingErrorCodes.CARD_NOT_SUPPORTED, BankingErrorCodes.MSG_UNSUPPORTED_CARD);
         }
 
         return bankingService.process(new BankingRequest(trimmedCardNumber, pin, amount, "WITHDRAW"));
@@ -96,11 +103,13 @@ public class TransactionService {
 
     private String validateCardNumberFormat(String cardNumber) {
         if (cardNumber == null || cardNumber.isBlank()) {
-            throw new InvalidRequestException("Missing required field: cardNumber");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_CARD_FORMAT, BankingErrorCodes.MSG_INVALID_CARD_FORMAT);
         }
         String trimmed = cardNumber.trim();
         if (!trimmed.matches("\\d{16}")) {
-            throw new InvalidRequestException("Card number must be exactly 16 digits");
+            throw new InvalidRequestException(
+                    BankingErrorCodes.INVALID_CARD_FORMAT, BankingErrorCodes.MSG_INVALID_CARD_FORMAT);
         }
         return trimmed;
     }

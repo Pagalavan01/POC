@@ -9,14 +9,12 @@ import {
   submitCustomerTopUp,
   submitCustomerWithdraw,
 } from '../services/customerService';
-
-function formatCurrency(value) {
-  const num = Number(value ?? 0);
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(num);
-}
+import { formatCurrency } from '../utils/currency';
+import {
+  CUSTOMER_MESSAGES,
+  GLOBAL_MESSAGES,
+  mapTransactionDeclineToMessage,
+} from '../utils/messages';
 
 function formatDateTime(isoString) {
   if (!isoString) return '—';
@@ -43,18 +41,18 @@ export default function CustomerDashboard() {
   // Top-up form state
   const [topUpCardNumber, setTopUpCardNumber] = useState('');
   const [topUpAmount, setTopUpAmount] = useState('');
-  const [topUpValidationError, setTopUpValidationError] = useState('');
+  const [topUpErrors, setTopUpErrors] = useState({});
 
   // Withdraw form state (PIN is cleared immediately after submission)
   const [withdrawCardNumber, setWithdrawCardNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawPin, setWithdrawPin] = useState('');
-  const [withdrawValidationError, setWithdrawValidationError] = useState('');
+  const [withdrawErrors, setWithdrawErrors] = useState({});
 
   // Confirmation modal & transaction result feedback
   const [pendingAction, setPendingAction] = useState(null); // { type: 'TOPUP' | 'WITHDRAW', cardNumber: string, amount: number }
   const [isProcessing, setIsProcessing] = useState(false);
-  const [actionBanner, setActionBanner] = useState(null); // { kind: 'success' | 'declined' | 'error', text: string }
+  const [actionBanner, setActionBanner] = useState(null); // { kind: 'success' | 'warning' | 'error' | 'info', text: string }
 
   const loadBalance = useCallback(async () => {
     setBalanceLoading(true);
@@ -63,7 +61,7 @@ export default function CustomerDashboard() {
       const data = await fetchCustomerBalance();
       setAccount(data);
     } catch (err) {
-      setBalanceError(err.userMessage || 'Failed to load account balance.');
+      setBalanceError(err.userMessage || CUSTOMER_MESSAGES.BALANCE_LOAD_FAILURE);
     } finally {
       setBalanceLoading(false);
     }
@@ -76,7 +74,7 @@ export default function CustomerDashboard() {
       const data = await fetchCustomerTransactions();
       setTransactions(Array.isArray(data) ? data : []);
     } catch (err) {
-      setTxError(err.userMessage || 'Failed to load transaction history.');
+      setTxError(err.userMessage || CUSTOMER_MESSAGES.TRANSACTIONS_LOAD_FAILURE);
     } finally {
       setTxLoading(false);
     }
@@ -87,28 +85,34 @@ export default function CustomerDashboard() {
     loadTransactions();
   }, [loadBalance, loadTransactions]);
 
-  const handleNumericCardChange = (setter) => (e) => {
+  const handleNumericCardChange = (setter, errorSetter) => (e) => {
     const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 16);
     setter(digitsOnly);
+    errorSetter((prev) => (prev.cardNumber ? { ...prev, cardNumber: '' } : prev));
   };
 
   const handleTopUpSubmit = (e) => {
     e.preventDefault();
-    setTopUpValidationError('');
-    setActionBanner(null);
-
-    if (!topUpCardNumber) {
-      setTopUpValidationError('Please enter a 16-digit card number.');
+    if (isProcessing) {
+      setActionBanner({ kind: 'warning', text: GLOBAL_MESSAGES.DUPLICATE_SUBMISSION });
       return;
     }
-    if (topUpCardNumber.length !== 16) {
-      setTopUpValidationError('Card number must be exactly 16 digits.');
-      return;
+
+    setTopUpErrors({});
+    setActionBanner(null);
+
+    const errors = {};
+    if (!topUpCardNumber || topUpCardNumber.length !== 16) {
+      errors.cardNumber = CUSTOMER_MESSAGES.INVALID_CARD;
     }
 
     const parsed = Number(topUpAmount);
     if (!topUpAmount || Number.isNaN(parsed) || parsed <= 0) {
-      setTopUpValidationError('Please enter a positive top-up amount greater than 0.');
+      errors.amount = CUSTOMER_MESSAGES.INVALID_AMOUNT;
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setTopUpErrors(errors);
       return;
     }
 
@@ -117,25 +121,30 @@ export default function CustomerDashboard() {
 
   const handleWithdrawSubmit = (e) => {
     e.preventDefault();
-    setWithdrawValidationError('');
-    setActionBanner(null);
-
-    if (!withdrawCardNumber) {
-      setWithdrawValidationError('Please enter a 16-digit card number.');
+    if (isProcessing) {
+      setActionBanner({ kind: 'warning', text: GLOBAL_MESSAGES.DUPLICATE_SUBMISSION });
       return;
     }
-    if (withdrawCardNumber.length !== 16) {
-      setWithdrawValidationError('Card number must be exactly 16 digits.');
-      return;
+
+    setWithdrawErrors({});
+    setActionBanner(null);
+
+    const errors = {};
+    if (!withdrawCardNumber || withdrawCardNumber.length !== 16) {
+      errors.cardNumber = CUSTOMER_MESSAGES.INVALID_CARD;
     }
 
     const parsed = Number(withdrawAmount);
     if (!withdrawAmount || Number.isNaN(parsed) || parsed <= 0) {
-      setWithdrawValidationError('Please enter a positive withdrawal amount greater than 0.');
-      return;
+      errors.amount = CUSTOMER_MESSAGES.INVALID_AMOUNT;
     }
+
     if (!withdrawPin || withdrawPin.length !== 4) {
-      setWithdrawValidationError('Please enter your 4-digit card PIN.');
+      errors.pin = CUSTOMER_MESSAGES.INVALID_PIN;
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setWithdrawErrors(errors);
       return;
     }
 
@@ -144,6 +153,11 @@ export default function CustomerDashboard() {
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
+    if (isProcessing) {
+      setActionBanner({ kind: 'warning', text: GLOBAL_MESSAGES.DUPLICATE_SUBMISSION });
+      return;
+    }
+
     setIsProcessing(true);
     setActionBanner(null);
 
@@ -153,14 +167,14 @@ export default function CustomerDashboard() {
         if (result.status === 'SUCCESS') {
           setActionBanner({
             kind: 'success',
-            text: `${result.message}. New balance: ${formatCurrency(result.balance)} (Transaction #${result.transactionId}).`,
+            text: CUSTOMER_MESSAGES.TOPUP_SUCCESS(result.amount ?? pendingAction.amount),
           });
           setTopUpCardNumber('');
           setTopUpAmount('');
         } else {
           setActionBanner({
-            kind: 'declined',
-            text: `Top-up declined: ${result.message}.`,
+            kind: 'warning',
+            text: mapTransactionDeclineToMessage(result),
           });
         }
       } else {
@@ -175,14 +189,14 @@ export default function CustomerDashboard() {
         if (result.status === 'SUCCESS') {
           setActionBanner({
             kind: 'success',
-            text: `${result.message}. Updated balance: ${formatCurrency(result.balance)} (Transaction #${result.transactionId}).`,
+            text: CUSTOMER_MESSAGES.WITHDRAW_SUCCESS(result.amount ?? pendingAction.amount),
           });
           setWithdrawCardNumber('');
           setWithdrawAmount('');
         } else {
           setActionBanner({
-            kind: 'declined',
-            text: `Withdrawal declined: ${result.message}.`,
+            kind: 'warning',
+            text: mapTransactionDeclineToMessage(result),
           });
         }
       }
@@ -194,7 +208,7 @@ export default function CustomerDashboard() {
       }
       setActionBanner({
         kind: 'error',
-        text: err.userMessage || 'Transaction could not be completed.',
+        text: err.userMessage || CUSTOMER_MESSAGES.PROCESSING_FAILURE,
       });
     } finally {
       setIsProcessing(false);
@@ -246,8 +260,10 @@ export default function CustomerDashboard() {
             className={`alert ${
               actionBanner.kind === 'success'
                 ? 'alert-success'
-                : actionBanner.kind === 'declined'
+                : actionBanner.kind === 'warning'
                 ? 'alert-warning'
+                : actionBanner.kind === 'info'
+                ? 'alert-info'
                 : 'alert-error'
             }`}
             role="status"
@@ -261,13 +277,9 @@ export default function CustomerDashboard() {
           {/* Top-Up Form */}
           <div className="card">
             <h3 className="card-title">Top-Up Card</h3>
-            <p className="card-subtitle">Enter your 16-digit card number and amount to add funds.</p>
+            <p className="card-subtitle">Enter your 16-digit card number and amount in INR to add funds.</p>
 
-            {topUpValidationError && (
-              <div className="alert alert-error">{topUpValidationError}</div>
-            )}
-
-            <form onSubmit={handleTopUpSubmit} className="stack-form">
+            <form onSubmit={handleTopUpSubmit} className="stack-form" noValidate>
               <div className="form-group">
                 <label htmlFor="topup-card-number">Card Number</label>
                 <input
@@ -275,26 +287,37 @@ export default function CustomerDashboard() {
                   type="text"
                   inputMode="numeric"
                   maxLength={16}
+                  className={topUpErrors.cardNumber ? 'input-error' : ''}
                   value={topUpCardNumber}
-                  onChange={handleNumericCardChange(setTopUpCardNumber)}
+                  onChange={handleNumericCardChange(setTopUpCardNumber, setTopUpErrors)}
                   placeholder="Enter 16-digit card number"
                   autoComplete="off"
+                  aria-invalid={Boolean(topUpErrors.cardNumber)}
                   disabled={isProcessing}
                 />
+                {topUpErrors.cardNumber && (
+                  <span className="field-error">{topUpErrors.cardNumber}</span>
+                )}
               </div>
 
               <div className="form-group">
-                <label htmlFor="topup-amount">Amount (USD)</label>
+                <label htmlFor="topup-amount">Amount (INR)</label>
                 <input
                   id="topup-amount"
                   type="number"
                   step="0.01"
                   min="0.01"
+                  className={topUpErrors.amount ? 'input-error' : ''}
                   value={topUpAmount}
-                  onChange={(e) => setTopUpAmount(e.target.value)}
-                  placeholder="e.g. 500"
+                  onChange={(e) => {
+                    setTopUpAmount(e.target.value);
+                    if (topUpErrors.amount) setTopUpErrors((prev) => ({ ...prev, amount: '' }));
+                  }}
+                  placeholder="e.g. 500.00"
+                  aria-invalid={Boolean(topUpErrors.amount)}
                   disabled={isProcessing}
                 />
+                {topUpErrors.amount && <span className="field-error">{topUpErrors.amount}</span>}
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={isProcessing}>
@@ -306,13 +329,9 @@ export default function CustomerDashboard() {
           {/* Withdraw Form */}
           <div className="card">
             <h3 className="card-title">Withdraw Funds</h3>
-            <p className="card-subtitle">Enter your 16-digit card number, amount, and 4-digit PIN.</p>
+            <p className="card-subtitle">Enter your 16-digit card number, amount in INR, and 4-digit PIN.</p>
 
-            {withdrawValidationError && (
-              <div className="alert alert-error">{withdrawValidationError}</div>
-            )}
-
-            <form onSubmit={handleWithdrawSubmit} className="stack-form">
+            <form onSubmit={handleWithdrawSubmit} className="stack-form" noValidate>
               <div className="form-group">
                 <label htmlFor="withdraw-card-number">Card Number</label>
                 <input
@@ -320,26 +339,39 @@ export default function CustomerDashboard() {
                   type="text"
                   inputMode="numeric"
                   maxLength={16}
+                  className={withdrawErrors.cardNumber ? 'input-error' : ''}
                   value={withdrawCardNumber}
-                  onChange={handleNumericCardChange(setWithdrawCardNumber)}
+                  onChange={handleNumericCardChange(setWithdrawCardNumber, setWithdrawErrors)}
                   placeholder="Enter 16-digit card number"
                   autoComplete="off"
+                  aria-invalid={Boolean(withdrawErrors.cardNumber)}
                   disabled={isProcessing}
                 />
+                {withdrawErrors.cardNumber && (
+                  <span className="field-error">{withdrawErrors.cardNumber}</span>
+                )}
               </div>
 
               <div className="form-group">
-                <label htmlFor="withdraw-amount">Amount (USD)</label>
+                <label htmlFor="withdraw-amount">Amount (INR)</label>
                 <input
                   id="withdraw-amount"
                   type="number"
                   step="0.01"
                   min="0.01"
+                  className={withdrawErrors.amount ? 'input-error' : ''}
                   value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
-                  placeholder="e.g. 250"
+                  onChange={(e) => {
+                    setWithdrawAmount(e.target.value);
+                    if (withdrawErrors.amount) setWithdrawErrors((prev) => ({ ...prev, amount: '' }));
+                  }}
+                  placeholder="e.g. 250.00"
+                  aria-invalid={Boolean(withdrawErrors.amount)}
                   disabled={isProcessing}
                 />
+                {withdrawErrors.amount && (
+                  <span className="field-error">{withdrawErrors.amount}</span>
+                )}
               </div>
 
               <div className="form-group">
@@ -349,12 +381,18 @@ export default function CustomerDashboard() {
                   type="password"
                   inputMode="numeric"
                   maxLength={4}
+                  className={withdrawErrors.pin ? 'input-error' : ''}
                   value={withdrawPin}
-                  onChange={(e) => setWithdrawPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  onChange={(e) => {
+                    setWithdrawPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    if (withdrawErrors.pin) setWithdrawErrors((prev) => ({ ...prev, pin: '' }));
+                  }}
                   placeholder="Enter 4-digit PIN"
                   autoComplete="off"
+                  aria-invalid={Boolean(withdrawErrors.pin)}
                   disabled={isProcessing}
                 />
+                {withdrawErrors.pin && <span className="field-error">{withdrawErrors.pin}</span>}
               </div>
 
               <button type="submit" className="btn btn-dark" disabled={isProcessing}>
@@ -386,7 +424,7 @@ export default function CustomerDashboard() {
           {txLoading ? (
             <div className="state-box">Loading transactions...</div>
           ) : transactions.length === 0 ? (
-            <div className="state-box">No transactions recorded yet.</div>
+            <div className="state-box">{CUSTOMER_MESSAGES.EMPTY_TRANSACTIONS}</div>
           ) : (
             <div className="table-responsive">
               <table className="data-table">

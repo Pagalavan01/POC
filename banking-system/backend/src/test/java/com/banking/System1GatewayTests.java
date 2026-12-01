@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.model.Card;
 import com.banking.model.Transaction;
 import com.banking.model.Transaction.TransactionStatus;
@@ -65,7 +66,7 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Withdrawal successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_WITHDRAW_SUCCESS))
                 .andExpect(jsonPath("$.transactionId").isNumber())
                 .andExpect(jsonPath("$.amount").value(500.00))
                 .andExpect(jsonPath("$.balance").value(1000.00));
@@ -92,7 +93,7 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Top-up successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_TOPUP_SUCCESS))
                 .andExpect(jsonPath("$.transactionId").isNumber())
                 .andExpect(jsonPath("$.amount").value(300.00))
                 .andExpect(jsonPath("$.balance").value(800.00));
@@ -110,14 +111,15 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Card range not supported"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.CARD_NOT_SUPPORTED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_UNSUPPORTED_CARD));
 
         List<Transaction> all = transactionRepository.findAll();
         assertThat(all).hasSize(1);
         Transaction tx = all.get(0);
         assertThat(tx.getCard()).isNull();
         assertThat(tx.getStatus()).isEqualTo(TransactionStatus.DECLINED);
-        assertThat(tx.getReason()).isEqualTo("Card range not supported");
+        assertThat(tx.getReason()).isEqualTo(BankingErrorCodes.MSG_UNSUPPORTED_CARD);
         assertThat(tx.getMaskedCardNumber()).isEqualTo("**** **** **** 9999");
         assertThat(tx.getMaskedCardNumber()).doesNotContain("511111111111");
         assertThat(tx.getTimestamp()).isNotNull();
@@ -132,7 +134,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Invalid card number"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CARD))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CARD));
 
         List<Transaction> all = transactionRepository.findAll();
         assertThat(all).hasSize(1);
@@ -150,7 +153,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Incorrect PIN"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INCORRECT_PIN))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INCORRECT_PIN));
 
         Card aliceCard = cardRepository.findByCardNumber("4111111111111234").orElseThrow();
         assertThat(aliceCard.getBalance()).isEqualByComparingTo("1500.00");
@@ -158,7 +162,7 @@ class System1GatewayTests {
         List<Transaction> history = transactionRepository.findByCardOrderByTimestampDesc(aliceCard);
         assertThat(history).hasSize(1);
         assertThat(history.get(0).getStatus()).isEqualTo(TransactionStatus.DECLINED);
-        assertThat(history.get(0).getReason()).isEqualTo("Incorrect PIN");
+        assertThat(history.get(0).getReason()).isEqualTo(BankingErrorCodes.MSG_INCORRECT_PIN);
     }
 
     @Test
@@ -170,7 +174,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Insufficient balance"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INSUFFICIENT_BALANCE))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INSUFFICIENT_BALANCE));
 
         Card bobCard = cardRepository.findByCardNumber("4111111111115678").orElseThrow();
         assertThat(bobCard.getBalance()).isEqualByComparingTo("500.00");
@@ -178,7 +183,7 @@ class System1GatewayTests {
         List<Transaction> history = transactionRepository.findByCardOrderByTimestampDesc(bobCard);
         assertThat(history).hasSize(1);
         assertThat(history.get(0).getStatus()).isEqualTo(TransactionStatus.DECLINED);
-        assertThat(history.get(0).getReason()).isEqualTo("Insufficient balance");
+        assertThat(history.get(0).getReason()).isEqualTo(BankingErrorCodes.MSG_INSUFFICIENT_BALANCE);
     }
 
     @Test
@@ -189,7 +194,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(negative)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
 
         TransactionRequest zero = new TransactionRequest("4111111111111234", "1234", BigDecimal.ZERO, "topup");
         mockMvc.perform(post("/transaction")
@@ -197,7 +203,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(zero)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Amount must be greater than zero"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
 
         assertThat(transactionRepository.count()).isZero();
     }
@@ -211,7 +218,8 @@ class System1GatewayTests {
                         .content(objectMapper.writeValueAsString(invalidType)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Invalid transaction type. Allowed values: withdraw, topup"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.GATEWAY_VALIDATION_FAILED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED));
     }
 
     @Test
@@ -223,7 +231,8 @@ class System1GatewayTests {
                                 new TransactionRequest(null, "1234", new BigDecimal("100"), "withdraw"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Missing required field: cardNumber"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CARD_FORMAT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CARD_FORMAT));
 
         // Missing pin
         mockMvc.perform(post("/transaction")
@@ -232,7 +241,8 @@ class System1GatewayTests {
                                 new TransactionRequest("4111111111111234", "", new BigDecimal("100"), "withdraw"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Missing required field: pin"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.GATEWAY_VALIDATION_FAILED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED));
 
         // Missing amount
         mockMvc.perform(post("/transaction")
@@ -241,7 +251,8 @@ class System1GatewayTests {
                                 new TransactionRequest("4111111111111234", "1234", null, "withdraw"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Missing required field: amount"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_AMOUNT))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_AMOUNT));
 
         // Missing type
         mockMvc.perform(post("/transaction")
@@ -250,6 +261,7 @@ class System1GatewayTests {
                                 new TransactionRequest("4111111111111234", "1234", new BigDecimal("100"), null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("ERROR"))
-                .andExpect(jsonPath("$.message").value("Missing required field: type"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.GATEWAY_VALIDATION_FAILED))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_GATEWAY_VALIDATION_FAILED));
     }
 }

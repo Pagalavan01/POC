@@ -1,5 +1,6 @@
 package com.banking.security;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.system2.dto.BankingResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
@@ -52,7 +53,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(BEARER_PREFIX.length()).trim();
         if (token.isEmpty()) {
-            writeUnauthorized(response, "Missing JWT token");
+            writeUnauthorized(response, BankingErrorCodes.AUTH_INVALID, BankingErrorCodes.MSG_SESSION_EXPIRED);
             return;
         }
 
@@ -62,7 +63,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String role = jwtService.extractRole(claims);
 
             if (username == null || role == null) {
-                writeUnauthorized(response, "Invalid JWT token");
+                writeUnauthorized(response, BankingErrorCodes.AUTH_INVALID, BankingErrorCodes.MSG_SESSION_EXPIRED);
                 return;
             }
 
@@ -77,16 +78,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } catch (ExpiredJwtException ex) {
             SecurityContextHolder.clearContext();
-            writeUnauthorized(response, "JWT token has expired");
+            writeUnauthorized(response, BankingErrorCodes.SESSION_EXPIRED, BankingErrorCodes.MSG_SESSION_EXPIRED);
         } catch (JwtException | IllegalArgumentException ex) {
             SecurityContextHolder.clearContext();
-            writeUnauthorized(response, "Invalid JWT token");
+            writeUnauthorized(response, BankingErrorCodes.AUTH_INVALID, BankingErrorCodes.MSG_SESSION_EXPIRED);
         }
     }
 
-    private void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
+    private void writeUnauthorized(HttpServletResponse response, String errorCode, String message) throws IOException {
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.getWriter().write(objectMapper.writeValueAsString(BankingResponse.error(message)));
+        response.getWriter().write(objectMapper.writeValueAsString(BankingResponse.error(errorCode, message)));
     }
 }

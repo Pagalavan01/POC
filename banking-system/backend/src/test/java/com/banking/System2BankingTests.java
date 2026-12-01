@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.banking.exception.BankingErrorCodes;
 import com.banking.model.Card;
 import com.banking.model.Transaction;
 import com.banking.model.Transaction.TransactionStatus;
@@ -74,7 +75,7 @@ class System2BankingTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Withdrawal successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_WITHDRAW_SUCCESS))
                 .andExpect(jsonPath("$.transactionId").isNumber())
                 .andExpect(jsonPath("$.amount").value(500.00))
                 .andExpect(jsonPath("$.balance").value(1000.00));
@@ -92,7 +93,7 @@ class System2BankingTests {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("Top-up successful"))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_TOPUP_SUCCESS))
                 .andExpect(jsonPath("$.balance").value(750.00));
     }
 
@@ -105,7 +106,8 @@ class System2BankingTests {
                         .content(objectMapper.writeValueAsString(unknownCard)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Invalid card number"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INVALID_CARD))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INVALID_CARD));
 
         // Incorrect PIN
         BankingRequest wrongPin = new BankingRequest("4111111111111234", "0000", new BigDecimal("100"), "withdraw");
@@ -114,7 +116,8 @@ class System2BankingTests {
                         .content(objectMapper.writeValueAsString(wrongPin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Incorrect PIN"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INCORRECT_PIN))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INCORRECT_PIN));
 
         // Insufficient balance
         BankingRequest overBalance = new BankingRequest("4111111111115678", "9876", new BigDecimal("900"), "withdraw");
@@ -123,7 +126,8 @@ class System2BankingTests {
                         .content(objectMapper.writeValueAsString(overBalance)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"))
-                .andExpect(jsonPath("$.message").value("Insufficient balance"));
+                .andExpect(jsonPath("$.errorCode").value(BankingErrorCodes.INSUFFICIENT_BALANCE))
+                .andExpect(jsonPath("$.message").value(BankingErrorCodes.MSG_INSUFFICIENT_BALANCE));
 
         List<Transaction> saved = transactionRepository.findAll();
         assertThat(saved).hasSize(3);
