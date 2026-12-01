@@ -9,6 +9,7 @@ import com.banking.repository.CardRepository;
 import com.banking.repository.CustomerRepository;
 import com.banking.repository.TransactionRepository;
 import com.banking.repository.UserRepository;
+import com.banking.security.CardEncryptionService;
 import com.banking.system2.service.PinHashService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,7 @@ import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 @SpringBootTest
@@ -39,6 +41,12 @@ class BankingApplicationTests {
 
     @Autowired
     private PinHashService pinHashService;
+
+    @Autowired
+    private CardEncryptionService cardEncryptionService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void contextLoadsAndSampleDataIsInitialized() throws Exception {
@@ -90,6 +98,20 @@ class BankingApplicationTests {
         assertThat(bobCard.getPinHash()).isNotEqualTo("9876");
         assertThat(pinHashService.verifyPin("9876", bobCard.getPinHash())).isTrue();
         assertThat(pinHashService.verifyPin("1234", bobCard.getPinHash())).isFalse();
+
+        // Verify card numbers are stored AES-256-GCM encrypted (not plaintext) in the database
+        String storedAliceCipher = jdbcTemplate.queryForObject(
+                "SELECT card_number FROM cards WHERE id = ?", String.class, aliceCard.getId());
+        assertThat(storedAliceCipher).isNotEqualTo("4111111111111234");
+        assertThat(storedAliceCipher).doesNotContain("4111");
+        assertThat(cardEncryptionService.decrypt(storedAliceCipher)).isEqualTo("4111111111111234");
+
+        // Verify random IV produces distinct ciphertexts for identical input
+        String encrypted1 = cardEncryptionService.encrypt("4111111111111234");
+        String encrypted2 = cardEncryptionService.encrypt("4111111111111234");
+        assertThat(encrypted1).isNotEqualTo(encrypted2);
+        assertThat(cardEncryptionService.decrypt(encrypted1)).isEqualTo("4111111111111234");
+        assertThat(cardEncryptionService.decrypt(encrypted2)).isEqualTo("4111111111111234");
     }
 
     private String sha256Hex(String input) throws Exception {

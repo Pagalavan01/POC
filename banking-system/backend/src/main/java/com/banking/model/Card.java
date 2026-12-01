@@ -1,7 +1,10 @@
 package com.banking.model;
 
+import com.banking.security.CardEncryptionService;
+import com.banking.security.CardNumberEncryptor;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -9,12 +12,15 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 
 /**
  * Represents a payment card owned by a Customer.
- * Stores only hashed PINs and masks card numbers when serialized.
+ * Stores card numbers encrypted with AES-256-GCM, PINs hashed with SHA-256,
+ * and masks card numbers when serialized.
  */
 @Entity
 @Table(name = "cards")
@@ -25,8 +31,13 @@ public class Card {
     private Long id;
 
     @JsonIgnore // Do not expose full card numbers in API responses
-    @Column(name = "card_number", nullable = false, unique = true, length = 16)
+    @Convert(converter = CardNumberEncryptor.class)
+    @Column(name = "card_number", nullable = false, length = 255)
     private String cardNumber;
+
+    @JsonIgnore // Deterministic SHA-256 lookup hash so encrypted cards can still be queried
+    @Column(name = "card_number_hash", nullable = false, unique = true, length = 64)
+    private String cardNumberHash;
 
     @JsonIgnore // Never expose PIN hashes in API responses
     @Column(name = "pin_hash", nullable = false)
@@ -45,9 +56,18 @@ public class Card {
 
     public Card(String cardNumber, String pinHash, BigDecimal balance, Customer customer) {
         this.cardNumber = cardNumber;
+        this.cardNumberHash = CardEncryptionService.hashCardNumber(cardNumber);
         this.pinHash = pinHash;
         this.balance = balance;
         this.customer = customer;
+    }
+
+    @PrePersist
+    @PreUpdate
+    protected void syncCardNumberHash() {
+        if (this.cardNumber != null) {
+            this.cardNumberHash = CardEncryptionService.hashCardNumber(this.cardNumber);
+        }
     }
 
     /**
@@ -55,6 +75,13 @@ public class Card {
      * for safe display in API responses.
      */
     public String getMaskedCardNumber() {
+        return maskCardNumber(this.cardNumber);
+    }
+
+    /**
+     * Masks a raw card number, keeping only the last 4 digits visible.
+     */
+    public static String maskCardNumber(String cardNumber) {
         if (cardNumber == null || cardNumber.length() < 4) {
             return "****";
         }
@@ -76,6 +103,11 @@ public class Card {
 
     public void setCardNumber(String cardNumber) {
         this.cardNumber = cardNumber;
+        this.cardNumberHash = CardEncryptionService.hashCardNumber(cardNumber);
+    }
+
+    public String getCardNumberHash() {
+        return cardNumberHash;
     }
 
     public String getPinHash() {

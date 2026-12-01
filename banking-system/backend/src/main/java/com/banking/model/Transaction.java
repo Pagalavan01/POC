@@ -36,10 +36,14 @@ public class Transaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // Each transaction belongs to a specific card
+    // Associated card when the card exists in the system; nullable for unknown/unsupported card attempts
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "card_id", nullable = false)
+    @JoinColumn(name = "card_id", nullable = true)
     private Card card;
+
+    // Stores only a masked card reference (never the full card number)
+    @Column(name = "masked_card_number", length = 25)
+    private String maskedCardNumber;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -62,7 +66,18 @@ public class Transaction {
     }
 
     public Transaction(Card card, TransactionType type, BigDecimal amount, TransactionStatus status, String reason) {
+        this(card, card != null ? card.getMaskedCardNumber() : null, type, amount, status, reason);
+    }
+
+    public Transaction(
+            Card card,
+            String maskedCardNumber,
+            TransactionType type,
+            BigDecimal amount,
+            TransactionStatus status,
+            String reason) {
         this.card = card;
+        this.maskedCardNumber = maskedCardNumber;
         this.type = type;
         this.amount = amount;
         this.status = status;
@@ -91,6 +106,14 @@ public class Transaction {
 
     public void setCard(Card card) {
         this.card = card;
+    }
+
+    public String getMaskedCardNumber() {
+        return maskedCardNumber;
+    }
+
+    public void setMaskedCardNumber(String maskedCardNumber) {
+        this.maskedCardNumber = maskedCardNumber;
     }
 
     public TransactionType getType() {
